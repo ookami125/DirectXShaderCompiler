@@ -1006,6 +1006,12 @@ private:
   /// all of them should be associated with the same variable.
   void registerVariableForDecl(const VarDecl *var, DeclSpirvInfo spirvInfo);
 
+  /// \brief Computes the mangled name for the given function into the provided
+  /// buffer. This ensures functions with the same name but different signatures
+  /// get unique names to prevent collisions in SPIR-V library shaders.
+  void getMangledFunctionName(const FunctionDecl *fn,
+                               llvm::SmallVectorImpl<char> &name);
+
 private:
   SpirvBuilder &spvBuilder;
   SpirvEmitter &theEmitter;

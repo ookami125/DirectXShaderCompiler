@@ -18,6 +18,7 @@
 #include "dxc/Support/SPIRVOptions.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/HlslTypes.h"
+#include "clang/AST/Mangle.h"
 #include "clang/SPIRV/AstTypeProbe.h"
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/StringMap.h"
@@ -1744,6 +1745,35 @@ void DeclResultIdMapper::createGlobalsCBuffer(const VarDecl *var) {
   }
 }
 
+void DeclResultIdMapper::getMangledFunctionName(const FunctionDecl *fn,
+                                                 SmallVectorImpl<char> &name) {
+  name.clear();
+
+  // Check if mangling is enabled first (cheap check)
+  if (!spirvOptions.mangleExportNames) {
+    // Use simple name when mangling is disabled
+    StringRef simpleName = fn->getName();
+    name.append(simpleName.begin(), simpleName.end());
+    return;
+  }
+
+  // Create a mangle context for HLSL/Microsoft ABI
+  std::unique_ptr<MangleContext> mangleContext(
+      astContext.createMangleContext());
+
+  // Check if this function should be mangled
+  if (!mangleContext->shouldMangleDeclName(fn)) {
+    // Entry points and some special functions don't get mangled
+    StringRef simpleName = fn->getName();
+    name.append(simpleName.begin(), simpleName.end());
+    return;
+  }
+
+  // Mangle the function name into the provided buffer
+  llvm::raw_svector_ostream stream(name);
+  mangleContext->mangleName(fn, stream);
+}
+
 SpirvFunction *DeclResultIdMapper::getOrRegisterFn(const FunctionDecl *fn) {
   // Return it if it's already been created.
   auto it = astFunctionDecls.find(fn);
@@ -1761,12 +1791,17 @@ SpirvFunction *DeclResultIdMapper::getOrRegisterFn(const FunctionDecl *fn) {
   // definition is seen, the parameter types will be set properly and take into
   // account whether the function is a member function of a class/struct (in
   // which case a 'this' parameter is added at the beginnig).
+  // Use mangled function name for SPIR-V functions to match DXIL behavior
+  // and prevent name collisions with overloaded functions
+  SmallString<256> mangledName;
+  getMangledFunctionName(fn, mangledName);
+
   SpirvFunction *spirvFunction = spvBuilder.createSpirvFunction(
       fn->getReturnType(), fn->getLocation(),
-      getFunctionOrOperatorName(fn, true), isPrecise, isNoInline);
+      mangledName, isPrecise, isNoInline);
 
   if (fn->getAttr<HLSLExportAttr>()) {
-    spvBuilder.decorateLinkage(nullptr, spirvFunction, fn->getName(),
+    spvBuilder.decorateLinkage(nullptr, spirvFunction, mangledName,
                                spv::LinkageType::Export, fn->getLocation());
   }
 

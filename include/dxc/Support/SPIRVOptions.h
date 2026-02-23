@@ -65,6 +65,7 @@ struct SpirvCodeGenOptions {
   bool useScalarLayout;
   bool flattenResourceArrays;
   bool reduceLoadSize;
+  bool mangleExportNames;
   bool autoShiftBindings;
   bool supportNonzeroBaseInstance;
   bool supportNonzeroBaseVertex;
